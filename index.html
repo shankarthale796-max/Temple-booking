@@ -258,9 +258,7 @@ button{cursor:pointer}
 .share-btn:hover{transform:translateY(-2px)}
 .share-btn.primary{background:linear-gradient(135deg,#9b5d0f,#f0c55b);color:#1d0d03;border-color:#ffe69b;box-shadow:0 10px 28px rgba(211,154,34,.28)}
 .upcoming-note{margin:17px auto 0;color:#d8c4a1;font-size:.78rem;max-width:650px;line-height:1.55}
-.completed-photo{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:15px;margin-top:12px;border:1px solid var(--line)}.photo-input{margin-top:8px;color:#d9c9b0;font-size:.8rem}
 
-/* Mobile-first temple background: the supplied temple image fills the phone viewport cleanly. */
 @media(max-width:650px){
   body{background-attachment:scroll;background-position:center top;background-size:cover}
   body:before{background:linear-gradient(180deg,rgba(4,2,1,.55),rgba(9,4,1,.86) 48%,rgba(7,3,1,.96))}
@@ -286,8 +284,6 @@ button{cursor:pointer}
 
 <body>
 
-<!-- Browser autoplay policies may block audio. This first-entry screen gives one user gesture,
-     which reliably starts the supplied mantra on mobile browsers. -->
 <div class="welcome" id="welcomeScreen">
   <div class="welcome-card">
     <div class="small">॥ श्री गजानन महाराज ॥</div>
@@ -299,6 +295,7 @@ button{cursor:pointer}
 </div>
 
 <audio id="mantraAudio" loop preload="auto">
+  <source src="mantra.mp3" type="audio/mpeg">
   <source src="gan_gan_ganat_bote.mp3" type="audio/mpeg">
 </audio>
 
@@ -396,7 +393,15 @@ const GREEN_ID_INSTANCE = "710722741730";
 const GREEN_API_TOKEN = "cc09209b59c64b49babaed7d19ac0122e744af10ce8d47329f";
 const TEMPLE_GROUP_CHAT_ID = "120363413708644281@g.us";
 
-const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let db = null;
+try {
+  if (window.supabase) {
+    db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  }
+} catch (err) {
+  console.error("Supabase init error:", err);
+}
+
 let isAdmin = false;
 let allBookingsData = [];
 let audioStarted = false;
@@ -421,13 +426,27 @@ function getThursdaysList(count=200){
 }
 
 async function loadCalendar(){
+  const calendarEl = document.getElementById("calendar");
+  if (!db) {
+    calendarEl.innerHTML = '<div class="empty">⚠️ Supabase लायब्ररी लोड झाली नाही. इंटरनेट तपासा किंवा पेज रिफ्रेश करा.</div>';
+    renderUpcomingHero();
+    return;
+  }
   try{
     const {data:bookings,error}=await db.from("thursday_bookings").select("*");
-    if(error){console.error(error); return;}
-    allBookingsData=bookings||[];
-    renderCalendar();
+    if(error){
+      console.error("Supabase Fetch Error:", error);
+      calendarEl.innerHTML = `<div class="empty">⚠️ डेटा लोड करताना त्रुटी आली: ${safe(error.message)}</div>`;
+    } else {
+      allBookingsData=bookings||[];
+      renderCalendar();
+    }
     renderUpcomingHero();
-  }catch(e){console.error("Database connection error:",e);}
+  }catch(e){
+    console.error("Database connection error:",e);
+    calendarEl.innerHTML = `<div class="empty">⚠️ सर्व्हरशी संपर्क होऊ शकला नाही: ${safe(e.message)}</div>`;
+    renderUpcomingHero();
+  }
 }
 
 function safe(v){
@@ -503,7 +522,6 @@ function renderCalendar(){
   if(count===0) calendarEl.innerHTML='<div class="empty">तुमच्या शोधानुसार कोणताही डेटा उपलब्ध नाही.</div>';
 }
 
-
 function getNextThursdayDate(){
   const d=new Date();
   d.setHours(0,0,0,0);
@@ -525,9 +543,6 @@ function renderUpcomingHero(){
   const hasBooking=!!b;
   const dateText=formatDateToMarathi(dateStr);
   const donor=hasBooking ? safe(b.devotee_name) : "अन्नदाता होण्यासाठी आपले नाव नोंदवा";
-  const txt=hasBooking
-    ? `🛕 श्री गजानन महाराज संस्थान वडशेद (जुने)\n\n✨ गुरुवार विशेष अन्नदान सेवा\n🗓 ${dateText}\n👤 अन्नदाता: ${b.devotee_name}\n\n॥ गण गण गणात बोते ॥`
-    : `🛕 श्री गजानन महाराज संस्थान वडशेद (जुने)\n\n✨ आगामी गुरुवार विशेष अन्नदान सेवा\n🗓 ${dateText}\n\n🙏 अन्नदान सेवा संकल्पासाठी आपले नाव नोंदवा.\n॥ गण गण गणात बोते ॥`;
 
   el.innerHTML=`<section class="upcoming-hero">
     <div class="upcoming-inner">
@@ -551,8 +566,6 @@ function renderUpcomingHero(){
     </div>
   </section>`;
 }
-
-async function shareService(text){try{if(navigator.share){await navigator.share({title:"श्री गजानन महाराज अन्नदान सेवा",text});return;}}catch(e){}window.open("https://wa.me/?text="+encodeURIComponent(text),"_blank");}
 
 function filterCalendar(){renderCalendar();renderUpcomingHero();}
 
@@ -584,12 +597,12 @@ function closeModal(){
 
 async function submitBooking(event){
   event.preventDefault();
+  if(!db){ alert("डेटाबेस कनेक्शन उपलब्ध नाही."); return; }
   const dateStr=document.getElementById("selectedDate").value;
   const name=document.getElementById("devoteeName").value.trim();
   const phone=document.getElementById("phoneNumber").value.trim();
   const food=document.getElementById("foodType").value.trim();
 
-  // Extra client-side check to reduce accidental double booking.
   const existing=allBookingsData.find(b=>b.thursday_date===dateStr && !(b.food_type||"").includes("[COMPLETED]"));
   if(existing){alert("ही तारीख आधीच नोंदणी झालेली आहे."); closeModal(); loadCalendar(); return;}
 
@@ -602,7 +615,6 @@ async function submitBooking(event){
   }else{
     if(typeof confetti==="function") confetti({particleCount:120,spread:75,origin:{y:.6}});
     alert("श्री गजानन महाराज प्रसन्न! तुमची नोंदणी यशस्वी झाली आहे.");
-    // Preserve the existing WhatsApp automation.
     sendDirectWhatsAppGroupMessage(dateStr,name,phone,food);
     closeModal();
     loadCalendar();
@@ -679,11 +691,8 @@ function toggleMusic(){
   }
 }
 
-// If the visitor has already interacted with the page, attempt autoplay;
-// browsers may still block it, so the welcome screen remains the reliable path.
-window.addEventListener("load",()=>{
+document.addEventListener("DOMContentLoaded",()=>{
   loadCalendar();
-  setTimeout(()=>{ if(!audioStarted) startMusic(); },400);
 });
 </script>
 </body>
