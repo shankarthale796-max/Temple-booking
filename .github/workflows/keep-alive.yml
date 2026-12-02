@@ -1,0 +1,17 @@
+name: Keep Supabase Active
+
+on:
+  schedule:
+    - cron: "0 4 */3 * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST endpoint
+        run: |
+          curl -sS -f "https://tkftorwnoadfsvknldxw.supabase.co/rest/v1/thursday_bookings?select=id&limit=1" \
+            -H "apikey: sb_publishable_5TGMP5zI5l4anJKhE5CxdQ_zqrHRCmC" \
+            -H "Authorization: Bearer sb_publishable_5TGMP5zI5l4anJKhE5CxdQ_zqrHRCmC" > /dev/null
+          echo "Supabase ping successful"
